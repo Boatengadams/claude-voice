@@ -32,17 +32,23 @@ mkdir -p "$HOOKS" "$BIN" "$APPS" "$CFG/history" "$CFG/samples"
 install -m 755 "$SRC/hooks/speak-done.sh" "$HOOKS/speak-done.sh"
 install -m 755 "$SRC/hooks/voice-player.py" "$HOOKS/voice-player.py"
 install -m 644 "$SRC/hooks/tts.py" "$HOOKS/tts.py"
+install -m 644 "$SRC/hooks/audio_out.py" "$HOOKS/audio_out.py"
 install -m 644 "$SRC/hooks/voice-player.html" "$HOOKS/voice-player.html"
 install -m 755 "$SRC/scripts/claude-voice" "$BIN/claude-voice"
 cat >"$APPS/claude-voice.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Claude Voice
-Comment=Open the Claude Code voice player (voice on/off, speed, auto-read, voice picker)
+Comment=Claude Code voice player: voice on/off, speed, volume, voice picker, Bluetooth output
 Exec=python3 $HOOKS/voice-player.py
 Icon=audio-speakers
 Terminal=false
 Categories=Utility;AudioVideo;
+Actions=settings;
+
+[Desktop Action settings]
+Name=Voice settings
+Exec=python3 $HOOKS/voice-player.py --settings
 EOF
 [ -f "$CFG/settings.json" ] || echo '{"enabled": true, "autoplay": true, "speed": 1.15}' >"$CFG/settings.json"
 chmod 700 "$CFG"

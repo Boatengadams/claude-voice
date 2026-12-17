@@ -6,8 +6,9 @@ Usage:
   voice-player.py                show the latest entry (no autoplay)
   voice-player.py --toggle       play/pause the current readout
   voice-player.py --refresh      re-apply settings in an open card (no-op if closed)
+  voice-player.py --settings     open the card on its Settings panel
 Single instance: later calls are forwarded to the running window over D-Bus.
-Settings live in ~/.config/claude-voice/settings.json: enabled, autoplay, speed.
+Settings live in ~/.config/claude-voice/settings.json (see DEFAULTS below).
 """
 import base64
 import glob
@@ -15,6 +16,7 @@ import json
 import os
 import sys
 import threading
+import time
 
 import gi
 
@@ -25,14 +27,25 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import tts  # noqa: E402  (key storage + failover, next to this file)
+import audio_out  # noqa: E402  (speaker / Bluetooth switching)
 
 CFG = os.path.expanduser("~/.config/claude-voice")
 HIST = os.path.join(CFG, "history")
 SETTINGS = os.path.join(CFG, "settings.json")
 HERE = os.path.dirname(os.path.realpath(__file__))
 HOOK = os.path.join(HERE, "speak-done.sh")
+LOG = os.path.join(CFG, "log")
+
+
+def log(msg):
+    try:
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%H:%M:%S ") + "card: " + msg + "\n")
+    except OSError:
+        pass
 WIDTH = 460
-DEFAULTS = {"enabled": True, "autoplay": True, "speed": 1.15}
+DEFAULTS = {"enabled": True, "autoplay": True, "speed": 1.15, "volume": 1.0,
+            "output": "bluetooth", "autoconnect": True, "bt_device": "", "lead_ms": 400}
 
 
 VOICE_FILE = os.path.join(CFG, "voice_id")
@@ -112,6 +125,10 @@ class Player(Gtk.Application):
         self.win = None
         self.ready = False
         self.pending = []
+        self.last_route = None   # (target, stream ids) last applied
+        self.watching = False
+        self.bt_seen = set()      # Bluetooth outputs connected at the last check
+        self.reconnect = None     # {"mac", "tries", "next"} while headphones are being brought back
 
     # ---- window -------------------------------------------------------
     def build(self):
@@ -142,11 +159,12 @@ class Player(Gtk.Application):
             view.load_html(f.read(), "file:///")
         win.add(view)
         win.connect("destroy", lambda *_: self.quit())
+        GLib.timeout_add_seconds(3, self.watch)
         self.win, self.view = win, view
 
     def on_press(self, _view, ev):
-        # Drag the window by its header strip (not the keys/power/close buttons).
-        if ev.button == 1 and ev.y < 50 and ev.x < WIDTH - 120:
+        # Drag the window by its header strip (not the output/keys/power/close buttons).
+        if ev.button == 1 and ev.y < 50 and ev.x < WIDTH - 156:
             self.win.begin_move_drag(ev.button, int(ev.x_root), int(ev.y_root), ev.time)
             return True
         return False
@@ -166,6 +184,8 @@ class Player(Gtk.Application):
         except Exception:
             return
         t = msg.get("t")
+        if t in ("setOutput", "setSystem", "playing", "jslog"):
+            log(f"{t} {msg.get('key') or msg.get('msg') or ''}".strip())
         if t == "ready":
             self.ready = True
             if dark_theme():
@@ -173,6 +193,7 @@ class Player(Gtk.Application):
             self._eval("applySettings(%s)" % json.dumps(load_settings()))
             self._eval("setVoices(%s)" % json.dumps(load_voices()))
             self._eval("renderKeys(%s)" % json.dumps(tts.describe_keys()))
+            self.push_outputs()
             for c in self.pending:
                 self._eval(c)
             self.pending.clear()
@@ -193,8 +214,18 @@ class Player(Gtk.Application):
                     s["speed"] = min(2.5, max(0.5, round(float(val), 2)))
                 except (TypeError, ValueError):
                     return
-            elif key in ("enabled", "autoplay"):
+            elif key in ("enabled", "autoplay", "autoconnect"):
                 s[key] = bool(val)
+            elif key == "volume":
+                try:
+                    s["volume"] = min(1.0, max(0.05, round(float(val), 2)))
+                except (TypeError, ValueError):
+                    return
+            elif key == "lead_ms":
+                try:
+                    s["lead_ms"] = int(min(2000, max(0, int(val))))
+                except (TypeError, ValueError):
+                    return
             elif key == "voice":
                 if any(v.get("id") == val for v in load_voices()):
                     with open(VOICE_FILE, "w") as f:
@@ -214,6 +245,14 @@ class Player(Gtk.Application):
             self.render(msg.get("id"))
         elif t == "keys":
             self.push_keys()
+        elif t == "outputs":
+            self.push_outputs()
+        elif t == "setOutput":
+            self.set_output(str(msg.get("key", "")))
+        elif t == "setSystem":
+            self.set_system(str(msg.get("key", "")))
+        elif t == "playing":
+            self.route(done="routed()")
         elif t == "addKey":
             key = str(msg.get("key") or "")
 
@@ -233,6 +272,135 @@ class Player(Gtk.Application):
             except (TypeError, ValueError):
                 pass
             self.push_keys()
+
+    # ---- sound output -------------------------------------------------
+    def _bg(self, work, then):
+        """Run work() off the UI thread, then then(result) on it."""
+        def run():
+            r = work()
+            GLib.idle_add(lambda: then(r) and False)
+        threading.Thread(target=run, daemon=True).start()
+
+    def push_outputs(self):
+        def work():
+            if not audio_out.available():
+                return None
+            st = audio_out.state()
+            st["voice_target"] = audio_out.voice_target(load_settings(), st)
+            st["bt_powered"] = audio_out.bt_powered()
+            return st
+        self._bg(work, lambda st: st and self.js("renderOutputs(%s)" % json.dumps(st)))
+
+    def route(self, force=True, done=None):
+        """Send the voice to the chosen output. force=False: only act if something changed
+        (headphones connected/disconnected, new stream). Calls JS routed() when finished."""
+        def work():
+            if not audio_out.available():
+                return None
+            s = load_settings()
+            target, streams, st = audio_out.plan_voice(s)
+            self.watch_bt(s, st)
+            key = (target, tuple(streams))
+            if not force and key == self.last_route:
+                return None
+            moved = self.last_route is not None and self.last_route[0] != target
+            r = audio_out.apply_voice(target, streams, st)
+            self.last_route = key
+            log(f"route -> {r.get('label')} (streams: {r.get('streams')}{', device change' if moved and not force else ''})")
+            if r.get("mac") and r["mac"] != s.get("bt_device"):
+                s["bt_device"] = r["mac"]  # remember headphones for auto-connect
+                save_settings(s)
+            r["moved"] = moved and not force
+            return r
+
+        def then(r):
+            if r is not None:
+                self.js("routeInfo(%s, %s)" % (json.dumps(r.get("label")), "true" if r.get("moved") else "false"))
+                self.push_outputs()
+            if done:
+                self.js(done)
+            self.watching = False
+        self._bg(work, then)
+
+    RETRY_AFTER = (5, 15, 45)  # seconds after a drop; then give up (headphones probably off)
+
+    def watch_bt(self, s, st):
+        """Headphones dropped on their own? Reconnect them a few times (runs on a worker thread)."""
+        now = time.time()
+        seen = {o["mac"] for o in st["outputs"] if o["kind"] == "bluetooth" and o["mac"]}
+        mac = s.get("bt_device")
+        wanted = s.get("autoconnect", True) and str(s.get("output", "bluetooth")) != "system" and mac
+        if wanted and mac in self.bt_seen and mac not in seen and self.reconnect is None:
+            log(f"headphones {mac} dropped; will reconnect")
+            self.reconnect = {"mac": mac, "tries": 0, "next": now + self.RETRY_AFTER[0]}
+        self.bt_seen = seen
+        r = self.reconnect
+        if not r:
+            return
+        if not wanted or r["mac"] in seen:
+            if r["mac"] in seen:
+                log("headphones back")
+            self.reconnect = None
+            return
+        if now >= r["next"]:
+            r["tries"] += 1
+            ok, msg, _ = audio_out.connect_bt(r["mac"], timeout=10)
+            log(f"reconnect try {r['tries']}: {msg}")
+            if ok:
+                self.bt_seen.add(r["mac"])
+                self.reconnect = None
+                GLib.idle_add(lambda: self.js("toast('Headphones reconnected')") and False)
+            elif r["tries"] >= len(self.RETRY_AFTER):
+                self.reconnect = None
+            else:
+                r["next"] = time.time() + self.RETRY_AFTER[r["tries"]]
+
+    def watch(self):
+        """Every 3 s: follow headphones that connect or disconnect while the card is open."""
+        if self.win is None:
+            return False
+        if not self.watching:
+            self.watching = True
+            self.route(force=False)
+        return True
+
+    def set_output(self, key):
+        """Voice output: bluetooth | system | node:<name> | bt:<MAC> (connect first)."""
+        def work():
+            s = load_settings()
+            msg = None
+            if key.startswith("bt:"):
+                ok, msg, name = audio_out.connect_bt(key[3:])
+                if not ok:
+                    return False, msg
+                s["bt_device"] = key[3:]
+                if name and str(s.get("output")).startswith("node:"):
+                    s["output"] = "node:" + name
+            elif key in ("bluetooth", "system") or key.startswith("node:"):
+                s["output"] = key
+                mac = audio_out._mac(key)
+                if mac:
+                    s["bt_device"] = mac
+            else:
+                return False, "Unknown output"
+            save_settings(s)
+            r = audio_out.route_voice(s)
+            self.last_route = None
+            log(f"route -> {r.get('label')} (streams: {r.get('streams')})")
+            return True, msg or ("Voice → " + (r.get("label") or "system output"))
+
+        def then(res):
+            log(f"output result: {res[1]}")
+            self.js("outputResult(%s, %s, %s)" % ("true" if res[0] else "false", json.dumps(res[1]),
+                                                  json.dumps(load_settings())))
+            self.push_outputs()
+        self._bg(work, then)
+
+    def set_system(self, key):
+        def then(res):
+            self.js("outputResult(%s, %s, null)" % ("true" if res[0] else "false", json.dumps(res[1])))
+            self.route(done="routed()")
+        self._bg(lambda: audio_out.set_system(key), then)
 
     def push_keys(self):
         self.js("renderKeys(%s)" % json.dumps(tts.describe_keys()))
@@ -277,6 +445,11 @@ class Player(Gtk.Application):
             self.build()
         if args and args[0] == "--toggle":
             self.js("toggle()")
+        elif args and args[0] == "--settings":
+            h = sorted(glob.glob(os.path.join(HIST, "*.json")))
+            if h:
+                self.show(read_entry(h[-1]), autoplay=False)
+            self.js("openPanel('outs', true)")
         elif args and os.path.exists(args[0]):
             e = read_entry(args[0])
             self.show(e, autoplay=bool(e.get("audio_b64")) and load_settings()["autoplay"])

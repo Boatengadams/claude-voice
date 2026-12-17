@@ -126,13 +126,15 @@ Everything is stored in `~/.config/claude-voice/`: `keys` (one per line, `chmod 
 
 **Troubleshooting:** run `cat ~/.config/claude-voice/log` to see what was read and any ElevenLabs errors.
 
-**Voice not coming out of your Bluetooth headphones?** The voice plays on your system's default output. If you once picked an output by hand, PipeWire keeps that choice even after Bluetooth connects. Run:
+**Settings (⚙ on the card, or `claude-voice settings`):** voice on/off, auto-read, speed, volume, where the voice plays, auto-connect for your headphones, Bluetooth wake-up, and a Test sound button.
 
-```bash
-wpctl clear-default
-```
+**Voice not coming out of your Bluetooth headphones?** By default the voice uses **Bluetooth first**: it plays on your connected headphones even when the computer's sound is fixed to the speakers. Only the voice moves; other apps stay where they are. Things to check:
 
-After that, sound goes to Bluetooth whenever it's connected (Bluetooth outputs have a higher priority) and back to the built-in speakers when it isn't. Picking an output by hand in your sound settings fixes the choice again.
+- `claude-voice output` shows where the voice is playing right now, and every output it can see.
+- Headphones paired but not connected? Press **Connect** in Settings, or run `claude-voice connect`. With **Auto-connect** on, the card connects your last headphones when a task finishes (if they're on and not connected to your phone).
+- First words cut off? Raise **Bluetooth wake-up** (`claude-voice lead 0.8`). Headphones sleep when idle and take a moment to wake.
+- Headphones keep disconnecting? Two common causes on Linux. (1) Cheap earbuds often drop the whole connection when the computer tries their Hands-Free (call) mode. Make PipeWire use them for music only: put `monitor.bluez.properties = { bluez5.roles = [ a2dp_sink a2dp_source bap_sink bap_source ] }` in `~/.config/wireplumber/wireplumber.conf.d/51-bluetooth-a2dp-only.conf`, run `wpctl settings --save bluetooth.autoswitch-to-headset-profile false`, then `systemctl --user restart wireplumber` (you lose the earbuds' mic). (2) Most earbuds connect to one device at a time, so a paired phone or other computer nearby can take them over. While the card is open it reconnects dropped headphones (after 5, 15 and 45 s).
+- Want *every* app to follow Bluetooth too? Press **Use auto** under Computer sound, or run `wpctl clear-default`.
 
 ## Uninstall
 

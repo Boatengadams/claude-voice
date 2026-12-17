@@ -178,6 +178,40 @@
   .vtile.sel::after { content: "✓"; position: absolute; right: 9px; top: 7px; font-size: 12px; }
   .vtile.prev b::before { content: "♪ "; }
 
+  /* Settings panel */
+  .outs { padding: 0 12px 12px 16px; max-height: 430px; overflow-y: auto; }
+  .outs h4 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .srow { display: flex; align-items: center; gap: 10px; padding: 6px 2px; font-size: 12.5px; }
+  .srow > span:first-child { flex: 1; min-width: 0; }
+  .srow small { display: block; font-size: 10.5px; color: var(--muted); }
+  .srow input[type=range] { width: 120px; flex: none; }
+  .srow input[type=range]::-webkit-slider-thumb { opacity: 1; }
+  .srow output { width: 44px; text-align: right; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  .srow .switch .track { flex: none; }
+  .srow .btn { height: 26px; font-size: 11.5px; }
+  .sbtns { display: flex; gap: 6px; padding-top: 8px; align-items: center; }
+  .sbtns .now { flex: 1; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .outs h4 {
+    font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase;
+    letter-spacing: .06em; margin: 6px 0 6px;
+  }
+  #outList { list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  #outList li {
+    display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px;
+    background: var(--chip); cursor: pointer; transition: background .15s;
+  }
+  #outList li:hover { background: var(--chip-hover); }
+  #outList li.sel { background: var(--accent-soft); }
+  #outList li.off { cursor: default; }
+  #outList .ic { width: 18px; height: 18px; flex: none; color: var(--muted); display: grid; place-items: center; }
+  #outList li.sel .ic { color: var(--accent); }
+  #outList .lb { flex: 1; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #outList .lb small { display: block; font-size: 10.5px; color: var(--muted); }
+  #outList .tag { font-size: 10.5px; color: var(--accent); font-weight: 600; flex: none; }
+  #outList .cn { height: 24px; padding: 0 10px; border-radius: 7px; font-size: 11px; background: var(--accent); color: #fff; flex: none; }
+  #outList .cn:disabled { opacity: .6; }
+  .ohint { font-size: 11px; color: var(--muted); margin-top: 7px; }
+
   /* Keys panel */
   .keys { padding: 0 12px 12px 16px; }
   .keys h4 {
@@ -234,6 +268,7 @@
     <span class="dot"></span>
     <span class="who">Claude</span>
     <span class="meta" id="meta">Task done</span>
+    <button class="icon" id="outBtn" title="Settings (S)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v1.7M8 12.8v1.7M14.5 8h-1.7M3.2 8H1.5M12.6 3.4l-1.2 1.2M4.6 11.4l-1.2 1.2M12.6 12.6l-1.2-1.2M4.6 4.6L3.4 3.4"/></svg></button>
     <button class="icon" id="keysBtn" title="ElevenLabs API keys">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="10.5" r="3"/><path d="M7.7 8.3L14 2M11.5 4.5l2 2M9.8 6.2l1.5 1.5"/></svg>
     </button>
@@ -288,6 +323,30 @@
   </footer>
   <div class="speeds" id="speeds" hidden></div>
   <div class="voices" id="voices" hidden></div>
+  <div class="outs" id="outs" hidden>
+    <h4>Playback</h4>
+    <div class="srow"><span>Voice on<small>Read and pop up when Claude finishes a task</small></span>
+      <label class="switch" data-set="enabled"><span class="track"></span></label></div>
+    <div class="srow"><span>Auto-read<small>Off: wait until you press play (saves credits)</small></span>
+      <label class="switch" data-set="autoplay"><span class="track"></span></label></div>
+    <div class="srow"><span>Speed</span>
+      <input type="range" id="sSpeed" min="0.5" max="2.5" step="0.05"><output id="sSpeedV"></output></div>
+    <div class="srow"><span>Volume</span>
+      <input type="range" id="sVol" min="5" max="100" step="5"><output id="sVolV"></output></div>
+
+    <h4>Voice output <small>· only the voice, other apps are not moved</small></h4>
+    <ul id="outList"><li class="off"><span class="lb">Looking for outputs…</span></li></ul>
+    <div class="srow"><span>Auto-connect headphones<small id="sConnSub">Connect your last headphones when a task finishes</small></span>
+      <label class="switch" data-set="autoconnect"><span class="track"></span></label></div>
+    <div class="srow"><span>Bluetooth wake-up<small>Silence first, so the first words aren't cut off</small></span>
+      <input type="range" id="sLead" min="0" max="1500" step="100"><output id="sLeadV"></output></div>
+
+    <h4>Computer sound <small>· all apps</small></h4>
+    <div class="srow"><span id="sysLbl">…</span><button class="btn" id="sysAuto" type="button" hidden>Use auto</button></div>
+
+    <div class="sbtns"><button class="btn" id="testBtn" type="button">Test sound</button>
+      <span class="now" id="routeLbl"></span></div>
+  </div>
   <div class="keys" id="keys" hidden>
     <h4>ElevenLabs keys</h4>
     <ul id="keyList"></ul>
@@ -310,13 +369,14 @@ const card = $('card'), canvas = $('viz'), ctx2d = canvas.getContext('2d');
 const PLAY = '<path d="M6 3.8v12.4c0 .8.9 1.3 1.6.8l9.3-6.2a1 1 0 0 0 0-1.6L7.6 3c-.7-.5-1.6 0-1.6.8z" fill="currentColor"/>';
 const PAUSE = '<rect x="4.5" y="3.5" width="4" height="13" rx="1.3" fill="currentColor"/><rect x="11.5" y="3.5" width="4" height="13" rx="1.3" fill="currentColor"/>';
 const SPEEDS = [0.9, 1, 1.15, 1.25, 1.5, 1.75, 2];
-let settings = { enabled: true, autoplay: true, speed: 1.15, voice: '' };
+let settings = { enabled: true, autoplay: true, speed: 1.15, voice: '', volume: 1, output: 'bluetooth', autoconnect: true, lead_ms: 400 };
 let voiceList = [], previewing = null;
 const preview = new Audio();
 preview.preservesPitch = preview.webkitPreservesPitch = true;
 preview.addEventListener('ended', () => { previewing = null; renderVoices(); });
-let actx, analyser, freq, entry = null, blobUrl = null, synthT = 0, toastT;
+let actx, analyser, gain, freq, idleT, freshStream = true, entry = null, blobUrl = null, synthT = 0, toastT;
 
+window.onerror = (m, src, line) => { try { window.webkit.messageHandlers.bridge.postMessage(JSON.stringify({ t: 'jslog', msg: 'JS error: ' + m + ' @' + line })); } catch (e) {} };
 const post = m => { try { window.webkit.messageHandlers.bridge.postMessage(JSON.stringify(m)); } catch (e) {} };
 const fmt = s => isFinite(s) ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '0:00';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -334,7 +394,8 @@ function ensureAudioGraph() {
     const src = actx.createMediaElementSource(audio);
     analyser = actx.createAnalyser();
     analyser.fftSize = 128; analyser.smoothingTimeConstant = .78;
-    src.connect(analyser); analyser.connect(actx.destination);
+    gain = actx.createGain(); gain.gain.value = settings.volume;
+    src.connect(analyser); analyser.connect(gain); gain.connect(actx.destination);
     freq = new Uint8Array(analyser.frequencyBinCount);
   } catch (e) { actx = null; }
 }
@@ -345,13 +406,38 @@ function setPlaying(on) {
 }
 function setLoading(on) { card.classList.toggle('loading', on); }
 
-function play() { ensureAudioGraph(); actx && actx.resume(); audio.playbackRate = settings.speed; audio.play().catch(() => {}); }
+let leadT = null;
+function play() {
+  ensureAudioGraph();
+  clearTimeout(idleT); clearTimeout(leadT);
+  audio.playbackRate = settings.speed;
+  if (gain) gain.gain.value = settings.volume;
+  const wake = (actx && actx.state !== 'running') || freshStream;
+  const go = () => { leadT = null; routeWait = null; audio.play().catch(() => {}); };
+  if (actx) actx.resume();
+  freshStream = false;
+  // Wait until Python has pointed this stream at the chosen output (max 1.5 s), and give
+  // sleeping Bluetooth headphones a moment of silence so the first words aren't lost.
+  const lead = wake && audio.currentTime < 0.05 ? settings.lead_ms : 0;
+  const t0 = Date.now();
+  setPlaying(true);
+  routeWait = () => { clearTimeout(leadT); leadT = setTimeout(go, Math.max(0, lead - (Date.now() - t0))); };
+  leadT = setTimeout(go, Math.max(lead, 1500));
+  post({ t: 'playing' });
+}
+let routeWait = null;
+window.routed = function () { if (routeWait) routeWait(); };
+function releaseLater() {  // let the output sleep (saves CPU and headphone battery)
+  clearTimeout(idleT);
+  idleT = setTimeout(() => { if (audio.paused && preview.paused && actx && actx.state === 'running') { actx.suspend(); freshStream = true; } }, 8000);
+}
 
 function toggle() {
   if (!audio.src) {
     if (entry && entry.pending) return requestRender();
     return chime();
   }
+  if (leadT) { clearTimeout(leadT); leadT = null; routeWait = null; setPlaying(false); return; }
   audio.paused ? play() : audio.pause();
 }
 
@@ -363,7 +449,9 @@ function requestRender() {
 
 function chime() {
   try {
-    const c = new (window.AudioContext || window.webkitAudioContext)();
+    ensureAudioGraph();
+    const c = actx || new (window.AudioContext || window.webkitAudioContext)();
+    c.resume(); post({ t: 'playing' }); releaseLater();
     [[659.25, 0], [880, .14]].forEach(([f, t]) => {
       const o = c.createOscillator(), g = c.createGain();
       o.type = 'sine'; o.frequency.value = f;
@@ -394,6 +482,11 @@ function applySettings(s) {
   $('speeds').innerHTML = '<span class="lbl">Speed</span>' + SPEEDS.map(v =>
     `<button data-v="${v}" class="${Math.abs(v - settings.speed) < .001 ? 'sel' : ''}">${spd(v)}</button>`).join('');
   $('autoSw').classList.toggle('on', !!settings.autoplay);
+  document.querySelectorAll('[data-set]').forEach(el => el.classList.toggle('on', !!settings[el.dataset.set]));
+  $('sSpeed').value = settings.speed; $('sSpeedV').textContent = spd(settings.speed);
+  $('sVol').value = Math.round(settings.volume * 100); $('sVolV').textContent = Math.round(settings.volume * 100) + '%';
+  $('sLead').value = settings.lead_ms; ['sSpeed', 'sVol', 'sLead'].forEach(i => fill($(i))); $('sLeadV').textContent = settings.lead_ms ? (settings.lead_ms / 1000).toFixed(1) + 's' : 'off';
+  if (gain) gain.gain.value = settings.volume;
   card.classList.toggle('off', !settings.enabled);
   $('offBanner').hidden = !!settings.enabled;
   $('power').title = settings.enabled ? 'Voice on — click to turn off' : 'Voice off — click to turn on';
@@ -425,14 +518,87 @@ window.voiceSample = function (id, b64) {
   previewing = id; renderVoices();
   preview.play().catch(() => {});
 };
+let outPoll = null;
 function openPanel(which, forceOpen) {
-  ['speeds', 'voices', 'hist', 'keys'].forEach(p => { if (p !== which) $(p).hidden = true; });
+  ['speeds', 'voices', 'hist', 'keys', 'outs'].forEach(p => { if (p !== which) $(p).hidden = true; });
   $(which).hidden = forceOpen ? false : !$(which).hidden;
   $('histBtn').classList.toggle('on', !$('hist').hidden);
   $('keysBtn').classList.toggle('on', !$('keys').hidden);
+  $('outBtn').classList.toggle('on', !$('outs').hidden);
   if (which === 'keys' && !$('keys').hidden) { post({ t: 'keys' }); setTimeout(() => $('keyInput').focus(), 50); }
+  clearInterval(outPoll); outPoll = null;
+  if (!$('outs').hidden) { post({ t: 'outputs' }); outPoll = setInterval(() => post({ t: 'outputs' }), 4000); }
   applySettings();
 }
+
+const fill = el => el.style.setProperty('--p', (el.value - el.min) / (el.max - el.min) * 100 + '%');
+// ---- settings: voice output -----------------------------------------
+const ICO_SPK = '<path d="M2.5 6h2.5l3.5-3v10l-3.5-3H2.5z" fill="currentColor"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.6a6 6 0 0 1 0 8.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>';
+const ICO_BT = '<path d="M2.5 9.5V8a5.5 5.5 0 0 1 11 0v1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="2" y="9" width="3.2" height="5" rx="1.2" fill="currentColor"/><rect x="10.8" y="9" width="3.2" height="5" rx="1.2" fill="currentColor"/>';
+const ICO_AUTO = '<path d="M8 1.8a6.2 6.2 0 1 1-6.2 6.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M1 4.5l.8 3.5 3.2-1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>';
+let outBusy = false, lastOut = null;
+const svg = i => `<span class="ic"><svg width="16" height="16" viewBox="0 0 16 16">${i}</svg></span>`;
+window.renderOutputs = function (st) {
+  if (!st || !st.outputs) return;
+  lastOut = st;
+  const target = st.outputs.find(o => o.name && o.name === st.voice_target);
+  const voiceOn = target ? target.label : (st.current || 'system output');
+  $('routeLbl').textContent = 'Voice plays on: ' + voiceOn;
+  $('outBtn').title = 'Settings · voice on ' + voiceOn;
+  const pinned = st.outputs.find(o => o.pinned);
+  $('sysLbl').innerHTML = st.mode === 'auto'
+    ? `Auto<small>Bluetooth when connected, otherwise speakers · now ${esc(st.current || '—')}</small>`
+    : `Fixed to ${esc(pinned ? pinned.label : st.current || '?')}<small>New Bluetooth headphones won't take over until you switch to auto</small>`;
+  $('sysAuto').hidden = st.mode === 'auto';
+  const savedBt = st.outputs.find(o => o.mac && o.mac === settings.bt_device);
+  $('sConnSub').textContent = savedBt ? `Connect ${savedBt.label} when a task finishes, if it's on`
+                                      : 'Connect your last headphones when a task finishes';
+  if (outBusy) return;
+  const pref = String(settings.output || 'bluetooth');
+  const btConnected = st.outputs.some(o => o.connected && o.kind === 'bluetooth');
+  const rows = [
+    `<li data-key="bluetooth" class="${pref === 'bluetooth' ? 'sel' : ''}">${svg(ICO_BT)}
+       <span class="lb">Bluetooth first<small>${btConnected ? 'Headphones connected' : st.bt_powered === false ? 'Bluetooth is off' : 'No headphones connected'} · otherwise computer sound</small></span>${pref === 'bluetooth' ? '<span class="tag">✓</span>' : ''}</li>`,
+    `<li data-key="system" class="${pref === 'system' ? 'sel' : ''}">${svg(ICO_AUTO)}
+       <span class="lb">Same as computer<small>Follow the system sound setting</small></span>${pref === 'system' ? '<span class="tag">✓</span>' : ''}</li>`];
+  for (const o of st.outputs) {
+    const key = o.connected ? 'node:' + o.name : o.key;
+    const sel = pref.startsWith('node:') && (pref === 'node:' + o.name || (o.mac && pref.includes(o.mac.replace(/:/g, '_'))));
+    const here = o.name && o.name === st.voice_target || (!st.voice_target && o.active);
+    const sub = !o.connected ? 'Paired · not connected' : here ? 'Voice plays here' : (o.kind === 'bluetooth' ? 'Bluetooth · always use this' : 'Built-in · always use this');
+    rows.push(`<li data-key="${esc(key)}" class="${sel ? 'sel' : ''} ${o.connected ? '' : 'off'}">${svg(o.kind === 'bluetooth' ? ICO_BT : ICO_SPK)}
+       <span class="lb">${esc(o.label)}<small>${sub}</small></span>
+       ${o.connected ? (sel ? '<span class="tag">✓</span>' : '') : `<button class="cn" data-key="${esc(o.key)}" type="button">Connect</button>`}</li>`);
+  }
+  $('outList').innerHTML = rows.join('');
+};
+window.outputResult = function (ok, msg, s) { outBusy = false; if (s) applySettings(s); toast(msg); post({ t: 'outputs' }); };
+window.routeInfo = function (label, moved) { if (label) $('routeLbl').textContent = 'Voice plays on: ' + label; if (moved && label) toast('Voice → ' + label); };
+$('outBtn').onclick = () => openPanel('outs');
+$('outList').onclick = e => {
+  if (outBusy) return;
+  const btn = e.target.closest('.cn');
+  const li = e.target.closest('li[data-key]');
+  if (!li || (li.classList.contains('off') && !btn)) return;
+  outBusy = true;
+  if (btn) { btn.disabled = true; btn.textContent = 'Connecting…'; } else toast('Switching…');
+  post({ t: 'setOutput', key: (btn || li).dataset.key });
+};
+$('sysAuto').onclick = () => { toast('Switching…'); post({ t: 'setSystem', key: 'auto' }); };
+document.querySelectorAll('[data-set]').forEach(el => el.onclick = () => {
+  const k = el.dataset.set; setSetting(k, !settings[k]);
+  if (k === 'enabled' && !settings.enabled) audio.pause();
+});
+$('sSpeed').oninput = e => { fill(e.target); settings.speed = +e.target.value; audio.playbackRate = settings.speed; $('sSpeedV').textContent = spd(settings.speed); $('speedLbl').textContent = spd(settings.speed); };
+$('sSpeed').onchange = e => setSetting('speed', +e.target.value);
+$('sVol').oninput = e => { fill(e.target); settings.volume = e.target.value / 100; if (gain) gain.gain.value = settings.volume; $('sVolV').textContent = e.target.value + '%'; };
+$('sVol').onchange = e => setSetting('volume', e.target.value / 100);
+$('sLead').oninput = e => { fill(e.target); $('sLeadV').textContent = +e.target.value ? (e.target.value / 1000).toFixed(1) + 's' : 'off'; };
+$('sLead').onchange = e => setSetting('lead_ms', +e.target.value);
+$('testBtn').onclick = () => {
+  if (audio.src) { audio.currentTime = 0; freshStream = true; play(); }
+  else chime();
+};
 
 // ---- API keys -----------------------------------------------------------
 const KEY_STATUS = {
@@ -526,8 +692,8 @@ function renderHistory(items) {
 
 // ---- events -----------------------------------------------------------
 audio.addEventListener('play', () => setPlaying(true));
-audio.addEventListener('pause', () => setPlaying(false));
-audio.addEventListener('ended', () => setPlaying(false));
+audio.addEventListener('pause', () => { setPlaying(false); releaseLater(); });
+audio.addEventListener('ended', () => { setPlaying(false); releaseLater(); });
 audio.addEventListener('loadedmetadata', () => $('dur').textContent = fmt(audio.duration));
 audio.addEventListener('timeupdate', () => {
   const p = audio.duration ? audio.currentTime / audio.duration : 0;
@@ -574,6 +740,7 @@ document.addEventListener('keydown', e => {
   }
   if (e.code === 'Space') { e.preventDefault(); toggle(); }
   else if (e.key === 'Escape') $('close').click();
+  else if (e.key === 's' || e.key === 'S') openPanel('outs');
   else if (e.key === 'ArrowRight') audio.currentTime += 5;
   else if (e.key === 'ArrowLeft') audio.currentTime -= 5;
   else if (e.key === '+' || e.key === '=') setSpeed(settings.speed + 0.05);
@@ -591,6 +758,7 @@ function draw() {
   ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx2d.clearRect(0, 0, w, h);
   const playing = !audio.paused;
+  if (!playing && !leadT && draw.still && canvas.width === w * dpr) { requestAnimationFrame(draw); return; }
   let real = false, sum = 0;
   if (playing && analyser) {
     analyser.getByteFrequencyData(freq);
@@ -625,6 +793,8 @@ function draw() {
   }
   ctx2d.globalAlpha = 1;
   document.documentElement.style.setProperty('--lvl', (sum / BARS).toFixed(3));
+  draw.still = !playing && sum < 0.01 && draw.prog === prog;
+  draw.prog = prog;
   requestAnimationFrame(draw);
 }
 $('ico').innerHTML = PLAY;

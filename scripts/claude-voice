@@ -6,6 +6,12 @@
   claude-voice auto on | off   auto-read new tasks, or wait until you press play
   claude-voice speed 1.25      playback speed (0.5 - 2.5)
   claude-voice faster | slower change speed by 0.1
+  claude-voice volume 80       voice volume in percent (5 - 100)
+  claude-voice output          list outputs; then: output bluetooth | system | <name>
+  claude-voice connect         connect your saved Bluetooth headphones now
+  claude-voice autoconnect on|off  connect them automatically when a task finishes
+  claude-voice lead 0.4        seconds of silence before speech (Bluetooth wake-up)
+  claude-voice settings        open the card's Settings panel
   claude-voice voices          list voices (* = current)
   claude-voice voice Brian     switch voice (plays a sample)
   claude-voice keys            list your ElevenLabs keys and their status
@@ -22,9 +28,11 @@ _here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 PLAYER = os.path.join(_here, "hooks", "voice-player.py")
 if not os.path.exists(PLAYER):
     PLAYER = os.path.expanduser("~/.claude/hooks/voice-player.py")
-DEFAULTS = {"enabled": True, "autoplay": True, "speed": 1.15}
+DEFAULTS = {"enabled": True, "autoplay": True, "speed": 1.15, "volume": 1.0,
+            "output": "bluetooth", "autoconnect": True, "bt_device": "", "lead_ms": 400}
 sys.path.insert(0, os.path.dirname(PLAYER))
 import tts  # key storage + failover (lives next to the player)
+import audio_out  # speaker / Bluetooth routing
 
 def load():
     s = dict(DEFAULTS)
@@ -53,7 +61,16 @@ def status(s):
     except Exception:
         pass
     print(f"Auto-read: {'ON' if s['autoplay'] else 'OFF (press play on the card)'}")
-    print(f"Speed:     {s['speed']}x")
+    print(f"Speed:     {s['speed']}x   Volume: {round(s['volume'] * 100)}%")
+    out = s["output"]
+    print("Output:    " + {"bluetooth": "Bluetooth first, else computer sound", "system": "same as computer"}.get(out, out[5:] if out.startswith("node:") else out)
+          + f"   (auto-connect {'on' if s['autoconnect'] else 'off'}, wake-up {s['lead_ms'] / 1000:.1f}s)")
+    try:
+        r = audio_out.route_voice(s) if audio_out.available() else {}
+        st = audio_out.state(with_bt=False)
+        print(f"Now:       voice → {r.get('label') or st['current']}; computer → {st['current']} ({'auto' if st['mode'] == 'auto' else 'fixed'})")
+    except Exception:
+        pass
     ks = tts.describe_keys()
     working = sum(k["status"] in ("ok", "unknown", "resting") for k in ks)
     print(f"API keys:  {len(ks)} ({working} usable)" if ks else "API keys:  none yet (run: claude-voice add-key)")
@@ -156,6 +173,66 @@ elif a[0] == "setup":
             continue
         r = tts.speak(f"Hi, I'm {v['name']}. Your task is done. Come and check.", v["id"], sp)
         print(f"  sample: {v['name']}" if r["ok"] else f"  skipped {v['name']}: {r['error']}")
+elif a[0] == "volume" and len(a) == 2:
+    try:
+        s["volume"] = min(1.0, max(0.05, round(float(a[1].rstrip("%")) / 100, 2)))
+    except ValueError:
+        sys.exit("volume must be a percentage, e.g. 80")
+    save(s); status(s)
+elif a[0] == "lead" and len(a) == 2:
+    try:
+        s["lead_ms"] = int(min(2000, max(0, float(a[1].rstrip("s")) * 1000)))
+    except ValueError:
+        sys.exit("lead must be seconds, e.g. 0.4")
+    save(s); status(s)
+elif a[0] == "autoconnect" and len(a) == 2:
+    s["autoconnect"] = onoff(a[1]); save(s); status(s)
+elif a[0] == "connect":
+    mac = s.get("bt_device")
+    if not mac:
+        sys.exit("No saved headphones yet. Connect them once in the system Bluetooth settings, play a readout, then try again.")
+    ok, msg, _ = audio_out.connect_bt(mac)
+    print(msg)
+    if ok:
+        audio_out.route_voice(s)
+    sys.exit(0 if ok else 1)
+elif a[0] == "output":
+    st = audio_out.state()
+    if len(a) == 1:
+        cur = audio_out.voice_target(s, st)
+        print("Voice output (only the voice):")
+        for key, desc in (("bluetooth", "Bluetooth first, else computer sound"), ("system", "same as computer")):
+            print(f"  {'*' if s['output'] == key else ' '} {key:<12} {desc}")
+        for o in st["outputs"]:
+            mark = "*" if s["output"] == "node:" + str(o["name"]) else " "
+            extra = "" if o["connected"] else "  (not connected: claude-voice connect)"
+            here = "  <- voice plays here" if o["name"] and o["name"] == cur else ""
+            print(f"  {mark} {o['label']:<12} {o['kind']}{extra}{here}")
+        print(f"Computer sound: {st['current']} ({'auto' if st['mode'] == 'auto' else 'fixed: run  wpctl clear-default  to make it follow Bluetooth'})")
+    else:
+        want = " ".join(a[1:])
+        if want in ("bluetooth", "system"):
+            s["output"] = want
+        else:
+            m = [o for o in st["outputs"] if o["label"].lower() == want.lower()]
+            if not m:
+                sys.exit(f"no output named {want!r}; see: claude-voice output")
+            o = m[0]
+            if not o["connected"]:
+                ok, msg, name = audio_out.connect_bt(o["mac"])
+                print(msg)
+                if not ok or not name:
+                    sys.exit(1)
+                o["name"] = name
+            s["output"] = "node:" + o["name"]
+            if o.get("mac"):
+                s["bt_device"] = o["mac"]
+        save(s)
+        r = audio_out.route_voice(s)
+        print("Voice → " + (r.get("label") or "computer sound"))
+elif a[0] == "settings":
+    subprocess.Popen([sys.executable, PLAYER, "--settings"], start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 elif a[0] == "open":
     subprocess.Popen([sys.executable, PLAYER], start_new_session=True,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

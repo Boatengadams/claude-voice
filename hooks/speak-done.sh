@@ -8,7 +8,8 @@
 # Config dir: ~/.config/claude-voice/
 #   keys           ElevenLabs API keys, one per line (chmod 600); failover in order
 #   voice_id       voice to use
-#   settings.json  {"enabled": true, "autoplay": true, "speed": 1.15}  (use `claude-voice`)
+#   settings.json  enabled, autoplay, speed, volume, output, autoconnect, lead_ms  (use `claude-voice`
+#                  or the ⚙ Settings button on the card)
 #   no-popup       create this file to only play audio (no player card)
 
 CFG="$HOME/.config/claude-voice"
@@ -111,7 +112,11 @@ mp3="$HIST/$id.mp3"
 err=""
 pending=false
 
-# 3) Audio now (auto-read on) or later when you press play (saves credits)
+# 3) Wake the saved Bluetooth headphones while the voice is being made
+python3 "$HOOKS/audio_out.py" --autoconnect &
+btpid=$!
+
+# 4) Audio now (auto-read on) or later when you press play (saves credits)
 if [ "$(setting autoplay true)" = "true" ]; then
   tts
   [ -n "$err" ] && echo "error: $err"
@@ -120,7 +125,9 @@ else
   echo "auto-read off: audio deferred"
 fi
 
-# 4) Save history entry
+wait "$btpid" 2>/dev/null
+
+# 5) Save history entry
 audio_path=""; [ -s "$mp3" ] && audio_path="$mp3"
 jq -n --arg id "$id" --arg text "$text" --arg project "$project" \
       --arg time "$(date '+%H:%M')" --arg audio "$audio_path" --arg error "$err" \
@@ -135,11 +142,13 @@ ls -1t "$HIST"/*.json 2>/dev/null | tail -n +$((KEEP + 1)) | while read -r f; do
   rm -f "${f:?}" "${f%.json}.mp3"
 done
 
-# 5) Show the player card (falls back to plain audio if no desktop)
+# 6) Show the player card (falls back to plain audio if no desktop)
 if [ ! -f "$CFG/no-popup" ] && { [ -n "$WAYLAND_DISPLAY" ] || [ -n "$DISPLAY" ]; } &&
    python3 "$HOOKS/voice-player.py" "$HIST/$id.json"; then
   exit 0
 fi
 if [ -n "$audio_path" ]; then
-  ffplay -nodisp -autoexit -loglevel quiet -af "atempo=$(setting speed 1.15)" "$audio_path"
+  sink=$(python3 "$HOOKS/audio_out.py" --target 2>/dev/null)
+  env ${sink:+PULSE_SINK="$sink"} ffplay -nodisp -autoexit -loglevel quiet \
+    -af "adelay=$(setting lead_ms 400):all=1,atempo=$(setting speed 1.15),volume=$(setting volume 1)" "$audio_path"
 fi
