@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Control Claude Code's voice readouts.
+
+  claude-voice                 show status
+  claude-voice on | off        turn the voice (and pop-up card) on or off
+  claude-voice auto on | off   auto-read new tasks, or wait until you press play
+  claude-voice speed 1.25      playback speed (0.5 - 2.5)
+  claude-voice faster | slower change speed by 0.1
+  claude-voice voices          list voices (* = current)
+  claude-voice voice Brian     switch voice (plays a sample)
+  claude-voice setup           download the voice list + preview samples (uses ElevenLabs credits once)
+  claude-voice open            open the player card
+"""
+import json, os, subprocess, sys
+
+CFG = os.path.expanduser("~/.config/claude-voice")
+SETTINGS = os.path.join(CFG, "settings.json")
+PLAYER = os.path.expanduser("~/.claude/hooks/voice-player.py")
+DEFAULTS = {"enabled": True, "autoplay": True, "speed": 1.15}
+
+def load():
+    s = dict(DEFAULTS)
+    try:
+        with open(SETTINGS) as f:
+            s.update({k: v for k, v in json.load(f).items() if k in DEFAULTS})
+    except Exception:
+        pass
+    return s
+
+def save(s):
+    os.makedirs(CFG, exist_ok=True)
+    with open(SETTINGS + ".tmp", "w") as f:
+        json.dump(s, f, indent=2)
+    os.replace(SETTINGS + ".tmp", SETTINGS)
+    # update an open card, if any (quietly)
+    subprocess.run([sys.executable, PLAYER, "--refresh"], stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=10, check=False)
+
+def status(s):
+    print(f"Voice:     {'ON' if s['enabled'] else 'OFF'}")
+    try:
+        vid = open(os.path.join(CFG, "voice_id")).read().strip()
+        name = next((v["name"] for v in json.load(open(os.path.join(CFG, "voices.json"))) if v["id"] == vid), vid)
+        print(f"Speaker:   {name}")
+    except Exception:
+        pass
+    print(f"Auto-read: {'ON' if s['autoplay'] else 'OFF (press play on the card)'}")
+    print(f"Speed:     {s['speed']}x")
+
+def onoff(v):
+    if v in ("on", "1", "true", "yes"): return True
+    if v in ("off", "0", "false", "no"): return False
+    sys.exit("use: on | off")
+
+a = sys.argv[1:]
+s = load()
+if not a or a[0] == "status":
+    status(s)
+elif a[0] in ("on", "off"):
+    s["enabled"] = onoff(a[0]); save(s); status(s)
+elif a[0] == "auto" and len(a) == 2:
+    s["autoplay"] = onoff(a[1]); save(s); status(s)
+elif a[0] == "speed" and len(a) == 2:
+    try:
+        s["speed"] = min(2.5, max(0.5, round(float(a[1].rstrip("xX")), 2)))
+    except ValueError:
+        sys.exit("speed must be a number, e.g. 1.25")
+    save(s); status(s)
+elif a[0] in ("faster", "slower"):
+    s["speed"] = min(2.5, max(0.5, round(s["speed"] + (0.1 if a[0] == "faster" else -0.1), 2)))
+    save(s); status(s)
+elif a[0] in ("voices", "voice"):
+    vf = os.path.join(CFG, "voice_id")
+    cur = open(vf).read().strip() if os.path.exists(vf) else ""
+    voices = json.load(open(os.path.join(CFG, "voices.json")))
+    if a[0] == "voices" or len(a) == 1:
+        for g in ("female", "male", "neutral"):
+            vs = [v for v in voices if (v.get("gender") or "neutral") == g]
+            if vs:
+                print(g.capitalize() + ":")
+                for v in vs:
+                    print(f"  {'*' if v['id'] == cur else ' '} {v['name']:<9} {v.get('accent') or '':<11} {v.get('desc') or ''}")
+    else:
+        m = [v for v in voices if v["name"].lower() == a[1].lower()]
+        if not m:
+            sys.exit(f"no voice named {a[1]!r}; see: claude-voice voices")
+        with open(vf, "w") as f:
+            f.write(m[0]["id"] + "\n")
+        print(f"Voice: {m[0]['name']} ({m[0].get('accent')}, {m[0]['gender']})")
+        subprocess.run([sys.executable, PLAYER, "--refresh"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+        sp = os.path.join(CFG, "samples", m[0]["id"] + ".mp3")
+        if os.path.exists(sp):
+            subprocess.run(["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", "-af", f"atempo={s['speed']}", sp], check=False)
+elif a[0] == "setup":
+    import urllib.request
+    key_path = os.path.join(CFG, "key")
+    if not os.path.exists(key_path):
+        sys.exit("No API key. Save it first:  cat > ~/.config/claude-voice/key && chmod 600 ~/.config/claude-voice/key")
+    key = open(key_path).read().strip()
+    def api(url, body=None):
+        req = urllib.request.Request(url, data=body, headers={"xi-api-key": key, "Content-Type": "application/json"})
+        return urllib.request.urlopen(req, timeout=30).read()
+    data = json.loads(api("https://api.elevenlabs.io/v1/voices"))
+    voices = sorted(({"id": v["voice_id"], "name": v["name"].split(" - ")[0],
+                      "desc": (v["name"].split(" - ") + [""])[1],
+                      "gender": (v.get("labels") or {}).get("gender"),
+                      "accent": (v.get("labels") or {}).get("accent")}
+                     for v in data["voices"] if v.get("category") == "premade"),
+                    key=lambda v: (v["gender"] or "", v["name"]))
+    os.makedirs(os.path.join(CFG, "samples"), exist_ok=True)
+    with open(os.path.join(CFG, "voices.json"), "w") as f:
+        json.dump(voices, f, indent=2)
+    print(f"{len(voices)} voices saved")
+    for v in voices:
+        sp = os.path.join(CFG, "samples", v["id"] + ".mp3")
+        if os.path.exists(sp):
+            continue
+        body = json.dumps({"text": f"Hi, I'm {v['name']}. Your task is done. Come and check.",
+                           "model_id": "eleven_flash_v2_5"}).encode()
+        try:
+            audio = api(f"https://api.elevenlabs.io/v1/text-to-speech/{v['id']}?output_format=mp3_44100_128", body)
+            with open(sp, "wb") as f:
+                f.write(audio)
+            print(f"  sample: {v['name']}")
+        except Exception as e:
+            print(f"  skipped {v['name']}: {e}")
+elif a[0] == "open":
+    subprocess.Popen([sys.executable, PLAYER], start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+else:
+    print(__doc__.strip())
