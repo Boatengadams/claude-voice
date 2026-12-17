@@ -36,5 +36,6 @@ Never ask the user to paste a key into the chat. Keys are stored one per line in
 - `ElevenLabs error 400 … free_users_not_allowed`: Voice Library voices need a paid (Creator) plan; pick one of the built-in voices from `claude-voice voices`.
 - 401: key rejected or missing permissions. 402/429: out of credits or rate limited.
 - No sound but no error: check the output device (`wpctl status`; the `*` marks the default sink).
+- Voice should follow Bluetooth when connected but stays on the speakers: a manually picked default is pinned. `wpctl clear-default` lets priority decide (Bluetooth 1010 > built-in 1009). This is system-wide; ask the user first.
 - No card: needs a desktop session plus `python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1`; audio still plays via `ffplay`/`mpg123` without it.
 - Readouts playing twice: the user has both the plugin and a manual `install.sh` hook. Suggest removing the manual one with `./uninstall.sh` from the repo (keeps their key and settings).

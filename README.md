@@ -126,6 +126,14 @@ Everything is stored in `~/.config/claude-voice/`: `keys` (one per line, `chmod 
 
 **Troubleshooting:** run `cat ~/.config/claude-voice/log` to see what was read and any ElevenLabs errors.
 
+**Voice not coming out of your Bluetooth headphones?** The voice plays on your system's default output. If you once picked an output by hand, PipeWire keeps that choice even after Bluetooth connects. Run:
+
+```bash
+wpctl clear-default
+```
+
+After that, sound goes to Bluetooth whenever it's connected (Bluetooth outputs have a higher priority) and back to the built-in speakers when it isn't. Picking an output by hand in your sound settings fixes the choice again.
+
 ## Uninstall
 
 Plugin: `/plugin uninstall task-voice`, then optionally `rm -rf ~/.config/claude-voice` to delete your keys and history.
