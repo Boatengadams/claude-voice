@@ -31,6 +31,7 @@ say "Installing files"
 mkdir -p "$HOOKS" "$BIN" "$APPS" "$CFG/history" "$CFG/samples"
 install -m 755 "$SRC/hooks/speak-done.sh" "$HOOKS/speak-done.sh"
 install -m 755 "$SRC/hooks/voice-player.py" "$HOOKS/voice-player.py"
+install -m 644 "$SRC/hooks/tts.py" "$HOOKS/tts.py"
 install -m 644 "$SRC/hooks/voice-player.html" "$HOOKS/voice-player.html"
 install -m 755 "$SRC/scripts/claude-voice" "$BIN/claude-voice"
 cat >"$APPS/claude-voice.desktop" <<EOF
@@ -60,16 +61,17 @@ else
 fi
 
 # 4) ElevenLabs key -------------------------------------------------------------
-if [ ! -s "$CFG/key" ]; then
+if [ ! -s "$CFG/keys" ] && [ ! -s "$CFG/key" ]; then
   echo
   say "Paste your ElevenLabs API key (elevenlabs.io → Developers → API Keys)."
-  say "Needs: Text to Speech + Voices (read). Leave empty to skip for now."
+  say "Needs: Text to Speech + Voices (read). Leave empty to skip; add more later"
+  say "from the 🔑 button on the card or with 'claude-voice add-key'."
   read -rsp "API key: " key || key=""; echo
   if [ -n "$key" ]; then
-    (umask 077; printf '%s\n' "$key" >"$CFG/key")
+    printf '%s' "$key" | "$BIN/claude-voice" add-key || true
   fi
 fi
-if [ -s "$CFG/key" ]; then
+if [ -s "$CFG/keys" ] || [ -s "$CFG/key" ]; then
   read -rp "Download voice list + preview samples now? Uses ~1,000 ElevenLabs credits once. [y/N] " yn || yn=""
   [[ "$yn" =~ ^[Yy] ]] && "$BIN/claude-voice" setup || say "Skipped. Run 'claude-voice setup' later."
 fi

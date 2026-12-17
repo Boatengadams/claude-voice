@@ -66,6 +66,7 @@
   }
   .icon:hover { background: var(--chip-hover); color: var(--fg); }
   .off #power { color: var(--accent); }
+  .icon.on { background: var(--accent-soft); color: var(--accent); }
 
   .banner {
     margin: 2px 16px 8px; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft);
@@ -177,6 +178,39 @@
   .vtile.sel::after { content: "✓"; position: absolute; right: 9px; top: 7px; font-size: 12px; }
   .vtile.prev b::before { content: "♪ "; }
 
+  /* Keys panel */
+  .keys { padding: 0 12px 12px 16px; }
+  .keys h4 {
+    font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase;
+    letter-spacing: .06em; margin: 6px 0 6px;
+  }
+  #keyList { list-style: none; display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+  #keyList li {
+    display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 10px; border-radius: 10px; background: var(--chip);
+  }
+  #keyList .n { font-weight: 600; font-size: 12px; flex: none; }
+  #keyList .m { font-family: ui-monospace, "JetBrains Mono", monospace; font-size: 11.5px; color: var(--muted); flex: none; }
+  #keyList .st { flex: 1; font-size: 11.5px; display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #keyList .st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--track); flex: none; }
+  #keyList .ok::before { background: #4caf7d; }
+  #keyList .exhausted::before, #keyList .invalid::before { background: var(--accent); }
+  #keyList .resting::before { background: #e0b44c; }
+  #keyList .rm { height: 24px; padding: 0 8px; border-radius: 7px; font-size: 11px; color: var(--muted); }
+  #keyList .rm:hover { background: var(--chip-hover); color: var(--fg); }
+  #keyList .rm.confirm { background: var(--accent); color: #fff; }
+  .keyform { display: flex; gap: 6px; }
+  .keyform input {
+    flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line);
+    background: var(--chip); color: var(--fg); font: 12px ui-monospace, "JetBrains Mono", monospace; outline: none;
+  }
+  .keyform input:focus { border-color: var(--accent); }
+  .keyform .btn { height: 30px; }
+  .keyform .btn:disabled { opacity: .5; cursor: default; }
+  .khint { font-size: 11px; color: var(--muted); margin-top: 7px; }
+  .kmsg { font-size: 12px; margin-top: 6px; }
+  .kmsg.bad { color: var(--accent); }
+  .kmsg.good { color: #4caf7d; }
+
   #hist { list-style: none; border-top: 1px solid var(--line); max-height: 210px; overflow-y: auto; padding: 6px; }
   #hist li {
     display: flex; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 10px; cursor: pointer;
@@ -200,6 +234,9 @@
     <span class="dot"></span>
     <span class="who">Claude</span>
     <span class="meta" id="meta">Task done</span>
+    <button class="icon" id="keysBtn" title="ElevenLabs API keys">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="10.5" r="3"/><path d="M7.7 8.3L14 2M11.5 4.5l2 2M9.8 6.2l1.5 1.5"/></svg>
+    </button>
     <button class="icon" id="power" title="Voice on — click to turn off">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M8 1.8v5.4"/><path d="M4.4 4.2a5.2 5.2 0 1 0 7.2 0"/></svg>
     </button>
@@ -251,6 +288,16 @@
   </footer>
   <div class="speeds" id="speeds" hidden></div>
   <div class="voices" id="voices" hidden></div>
+  <div class="keys" id="keys" hidden>
+    <h4>ElevenLabs keys</h4>
+    <ul id="keyList"></ul>
+    <form class="keyform" id="keyForm" autocomplete="off">
+      <input type="password" id="keyInput" placeholder="Paste an API key (Ctrl+V)" spellcheck="false">
+      <button class="btn" id="keyAdd" type="submit">Add</button>
+    </form>
+    <p class="kmsg" id="keyMsg" hidden></p>
+    <p class="khint">Keys are used in order. When one runs out of credits, the next one takes over automatically.</p>
+  </div>
   <ul id="hist" hidden></ul>
 </div>
 <div class="toast" id="toast"></div>
@@ -378,12 +425,55 @@ window.voiceSample = function (id, b64) {
   previewing = id; renderVoices();
   preview.play().catch(() => {});
 };
-function openPanel(which) {
-  ['speeds', 'voices', 'hist'].forEach(p => { if (p !== which) $(p).hidden = true; });
-  $(which).hidden = !$(which).hidden;
+function openPanel(which, forceOpen) {
+  ['speeds', 'voices', 'hist', 'keys'].forEach(p => { if (p !== which) $(p).hidden = true; });
+  $(which).hidden = forceOpen ? false : !$(which).hidden;
   $('histBtn').classList.toggle('on', !$('hist').hidden);
+  $('keysBtn').classList.toggle('on', !$('keys').hidden);
+  if (which === 'keys' && !$('keys').hidden) { post({ t: 'keys' }); setTimeout(() => $('keyInput').focus(), 50); }
   applySettings();
 }
+
+// ---- API keys -----------------------------------------------------------
+const KEY_STATUS = {
+  ok: 'Working', unknown: 'Not used yet', exhausted: 'Out of credits',
+  invalid: 'Rejected', resting: 'Was out of credits · will retry',
+};
+const hhmm = t => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+window.renderKeys = function (keys) {
+  $('keyList').innerHTML = keys.length ? keys.map(k => {
+    let label = KEY_STATUS[k.status] || k.status;
+    if (k.status === 'exhausted' && k.at) label += ' · retry after ' + hhmm(k.at + 6 * 3600);
+    if (k.status === 'invalid' && k.message) label += ' · ' + k.message;
+    return `<li><span class="n">${k.n}</span><span class="m">${esc(k.mask)}</span>
+              <span class="st ${esc(k.status)}" title="${esc(label)}">${esc(label)}</span>
+              <button class="rm" data-n="${k.n}" type="button">Remove</button></li>`;
+  }).join('') : '<li><span class="st">No keys yet. Add your first one below.</span></li>';
+  $('keysBtn').title = `ElevenLabs API keys (${keys.length})`;
+};
+window.keyResult = function (ok, msg) {
+  const m = $('keyMsg'); m.hidden = false; m.textContent = msg;
+  m.className = 'kmsg ' + (ok ? 'good' : 'bad');
+  $('keyAdd').disabled = false; $('keyAdd').textContent = 'Add';
+  if (ok) { $('keyInput').value = ''; toast('Key added'); }
+};
+$('keysBtn').onclick = () => openPanel('keys');
+$('keyForm').onsubmit = e => {
+  e.preventDefault();
+  const v = $('keyInput').value.trim();
+  if (!v) return;
+  $('keyAdd').disabled = true; $('keyAdd').textContent = 'Checking…';
+  post({ t: 'addKey', key: v });
+};
+$('keyList').onclick = e => {
+  const b = e.target.closest('.rm'); if (!b) return;
+  if (!b.classList.contains('confirm')) {
+    $('keyList').querySelectorAll('.rm.confirm').forEach(x => { x.classList.remove('confirm'); x.textContent = 'Remove'; });
+    b.classList.add('confirm'); b.textContent = 'Sure?';
+    return;
+  }
+  post({ t: 'removeKey', n: +b.dataset.n });
+};
 window.applySettings = applySettings;
 function setSetting(key, value) { settings[key] = value; applySettings(); post({ t: 'set', key, value }); }
 
@@ -400,7 +490,9 @@ window.receive = function (e, history, autoplay, s) {
   $('meta').textContent = [e.project, e.time].filter(Boolean).join(' · ') || 'Task done';
   $('text').textContent = e.text || '';
   $('text').classList.remove('open');
-  if (e.error) showNote('⚠ ' + e.error + ' (showing text only)', true);
+  if (e.error && /key/i.test(e.error) && /no |no working|rejected/i.test(e.error)) {
+    showNote('⚠ ' + e.error, true); openPanel('keys', true);
+  } else if (e.error) showNote('⚠ ' + e.error + ' (showing text only)', true);
   else if (e.pending) showNote('Auto-read is off. Press play to hear this.');
   else showNote('');
 
@@ -476,6 +568,10 @@ $('hist').onclick = e => { const li = e.target.closest('li[data-id]'); if (li) p
 $('text').onclick = () => { if (!getSelection().toString()) $('text').classList.toggle('open'); };
 $('close').onclick = () => { audio.pause(); post({ t: 'close' }); };
 document.addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('input:not([type=range]), textarea')) {
+    if (e.key === 'Escape') e.target.blur();
+    return;
+  }
   if (e.code === 'Space') { e.preventDefault(); toggle(); }
   else if (e.key === 'Escape') $('close').click();
   else if (e.key === 'ArrowRight') audio.currentTime += 5;

@@ -1,6 +1,6 @@
 ---
 name: voice-setup
-description: Set up, control or troubleshoot claude-voice spoken readouts. Use when the user wants to add or fix their ElevenLabs API key, change the voice (female/male/British/American, Lily, Brian, etc.), make the voice faster or slower, turn readouts or auto-read on or off, hear voice samples, open the player card, or asks why they can't hear Claude's voice.
+description: Set up, control or troubleshoot claude-voice spoken readouts. Use when the user wants to add, remove or check ElevenLabs API keys (one or several, with automatic failover), change the voice (female/male/British/American, Lily, Brian, etc.), make the voice faster or slower, turn readouts or auto-read on or off, hear voice samples, open the player card, or asks why they can't hear Claude's voice.
 ---
 
 # claude-voice: setup and control
@@ -20,12 +20,15 @@ claude-voice speaks a short summary of Claude's last reply when a task finishes 
 | Download voice list + preview samples (one-time, ~1,000 credits) | `~/.local/bin/claude-voice setup` |
 | Open the player card | `~/.local/bin/claude-voice open` |
 
-## API key
+## API keys (one or more, automatic failover)
 
-Never ask the user to paste their key into the chat. Tell them:
+Never ask the user to paste a key into the chat. Keys are stored one per line in `~/.config/claude-voice/keys` and tried in order; when one is out of credits, rejected or rate-limited, the next is used (out-of-credit keys are retried after 6 hours).
+
 1. elevenlabs.io → Developers → API Keys → Create. Enable **Text to Speech** and **Voices (read)**.
-2. Run `! cat > ~/.config/claude-voice/key && chmod 600 ~/.config/claude-voice/key`, paste the key, press Enter, then Ctrl+D.
-3. Then run `~/.local/bin/claude-voice setup` (with their OK, since it spends credits) so the voice picker has samples.
+2. Easiest: click **🔑** on the player card (open it with `~/.local/bin/claude-voice open`), paste with Ctrl+V, click Add. Repeat per key.
+   Or tell them to run `! ~/.local/bin/claude-voice add-key` (hidden input), once per key.
+3. Check keys: `~/.local/bin/claude-voice keys`. Remove: `~/.local/bin/claude-voice remove-key <n>`.
+4. Then run `~/.local/bin/claude-voice setup` (with their OK, since it spends credits) so the voice picker has samples.
 
 ## Troubleshooting
 

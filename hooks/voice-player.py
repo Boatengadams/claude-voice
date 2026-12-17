@@ -14,6 +14,7 @@ import glob
 import json
 import os
 import sys
+import threading
 
 import gi
 
@@ -21,6 +22,9 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import tts  # noqa: E402  (key storage + failover, next to this file)
 
 CFG = os.path.expanduser("~/.config/claude-voice")
 HIST = os.path.join(CFG, "history")
@@ -141,8 +145,8 @@ class Player(Gtk.Application):
         self.win, self.view = win, view
 
     def on_press(self, _view, ev):
-        # Drag the window by its header strip (not the power/close buttons).
-        if ev.button == 1 and ev.y < 50 and ev.x < WIDTH - 84:
+        # Drag the window by its header strip (not the keys/power/close buttons).
+        if ev.button == 1 and ev.y < 50 and ev.x < WIDTH - 120:
             self.win.begin_move_drag(ev.button, int(ev.x_root), int(ev.y_root), ev.time)
             return True
         return False
@@ -168,6 +172,7 @@ class Player(Gtk.Application):
                 self._eval("document.documentElement.dataset.theme='dark'")
             self._eval("applySettings(%s)" % json.dumps(load_settings()))
             self._eval("setVoices(%s)" % json.dumps(load_voices()))
+            self._eval("renderKeys(%s)" % json.dumps(tts.describe_keys()))
             for c in self.pending:
                 self._eval(c)
             self.pending.clear()
@@ -207,6 +212,30 @@ class Player(Gtk.Application):
             self.js("voiceSample(%s, %s)" % (json.dumps(msg.get("id")), json.dumps(b64)))
         elif t == "render":
             self.render(msg.get("id"))
+        elif t == "keys":
+            self.push_keys()
+        elif t == "addKey":
+            key = str(msg.get("key") or "")
+
+            def work():
+                ok, text = tts.add_key(key)
+
+                def done():
+                    self.js("keyResult(%s, %s)" % ("true" if ok else "false", json.dumps(text)))
+                    self.push_keys()
+                    return False
+                GLib.idle_add(done)
+            threading.Thread(target=work, daemon=True).start()
+        elif t == "removeKey":
+            try:
+                tts.remove_key(int(msg.get("n")))
+                self.js("toast('Key removed')")
+            except (TypeError, ValueError):
+                pass
+            self.push_keys()
+
+    def push_keys(self):
+        self.js("renderKeys(%s)" % json.dumps(tts.describe_keys()))
 
     def render(self, entry_id):
         """Generate audio on demand for an entry saved while auto-read was off."""

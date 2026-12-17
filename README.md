@@ -7,6 +7,7 @@
 - ⏩ **Speed control**: 0.9× to 2× with natural pitch (default 1.15×), remembered between readouts.
 - 🔁 **Auto-read on/off**: when off, the card waits for you to press play, and audio is only generated then, which saves credits.
 - 🎙 **Voice picker**: tap a voice to hear it and switch to it.
+- 🔑 **Multiple API keys with automatic failover**: add 3 or more ElevenLabs keys. When one runs out of credits, is rejected or is rate-limited, the next one takes over. Out-of-credit keys are retried after 6 hours.
 - 🕘 **History**: replay your last 20 readouts.
 - ⌨️ **`claude-voice` command** to control everything from the terminal.
 
@@ -40,14 +41,14 @@ claude plugin install task-voice --marketplace Boatengadams/claude-voice
 
 In the Claude desktop app, where `/plugin` doesn't run: click **+** next to the prompt box → **Plugins** → **Add marketplace** with `Boatengadams/claude-voice`, then **Add plugin**.
 
-**Then add your ElevenLabs key** (once):
+**Then add your ElevenLabs key(s):**
 
 1. Go to elevenlabs.io → **Developers** → **API Keys** → **Create**. Enable **Text to Speech** and **Voices (read)**.
-2. Save it without pasting it into the chat:
+2. The easiest way: when the card pops up, click **🔑** at the top, paste the key (Ctrl+V) and click **Add**. Repeat for each key you have. Or, from a terminal:
    ```
-   ! cat > ~/.config/claude-voice/key && chmod 600 ~/.config/claude-voice/key
+   claude-voice add-key
    ```
-   Paste the key, press Enter, then Ctrl+D.
+   (The input is hidden. Run it once per key.)
 3. Optional: download the voice list and preview samples for the voice picker (uses about 1,000 credits, once):
    ```
    /task-voice:voice setup
@@ -80,6 +81,7 @@ On the card:
 | ↺ | Replay |
 | Earlier | Last 20 readouts |
 | Auto-read switch | Read automatically, or wait for play |
+| 🔑 | Add, check and remove ElevenLabs keys |
 | ⏻ | Turn the voice off completely |
 | `Esc` | Close |
 
@@ -95,6 +97,9 @@ claude-voice speed 1.25      # 0.5 – 2.5
 claude-voice faster | slower
 claude-voice voices          # list voices
 claude-voice voice Brian     # switch voice (plays a sample)
+claude-voice keys            # list keys and their status
+claude-voice add-key         # add a key (hidden input)
+claude-voice remove-key 2    # remove key number 2
 claude-voice setup           # download voice list + preview samples
 claude-voice open            # open the card
 ```
@@ -103,7 +108,8 @@ You can also open the card any time from your app menu: search for **Claude Voic
 
 ## Notes on the ElevenLabs free plan
 
-- About 10,000 characters a month. Each readout is capped at 400 characters, so expect roughly 25–50 readouts a month. Turn Auto-read off to spend credits only on the readouts you actually play.
+- Keys are tried in the order you added them. A key that runs out of credits is skipped for 6 hours, then tried again, so it comes back after its monthly reset.
+- About 10,000 characters a month per key. Each readout is capped at 400 characters, so expect roughly 25–50 readouts a month. Turn Auto-read off to spend credits only on the readouts you actually play.
 - **Voice Library (community) voices are blocked on the free plan through the API**: ElevenLabs answers *"You need to be on the creator tier or above to use this voice."* The 21 built-in voices work. To use a library voice on a paid plan, write its ID to `~/.config/claude-voice/voice_id`.
 
 ## How it works
@@ -111,18 +117,18 @@ You can also open the card any time from your app menu: search for **Claude Voic
 ```
 Claude stops ──► Stop hook (hooks/speak-done.sh, runs detached so Claude is never blocked)
                    ├─ takes the last reply, strips code/tables/links, keeps ~400 chars
-                   ├─ ElevenLabs text-to-speech (eleven_flash_v2_5) ──► history/<id>.mp3
+                   ├─ tts.py: ElevenLabs TTS, key 1 → key 2 → … on failure ──► history/<id>.mp3
                    └─ voice-player.py (GTK + WebKit, single instance over D-Bus)
                          └─ voice-player.html: the card UI
 ```
 
-Everything is stored in `~/.config/claude-voice/`: `key`, `voice_id`, `settings.json`, `voices.json`, `samples/`, `history/` and `log`.
+Everything is stored in `~/.config/claude-voice/`: `keys` (one per line, `chmod 600`), `keys-state.json`, `voice_id`, `settings.json`, `voices.json`, `samples/`, `history/` and `log`.
 
 **Troubleshooting:** run `cat ~/.config/claude-voice/log` to see what was read and any ElevenLabs errors.
 
 ## Uninstall
 
-Plugin: `/plugin uninstall task-voice`, then optionally `rm -rf ~/.config/claude-voice` to delete your key and history.
+Plugin: `/plugin uninstall task-voice`, then optionally `rm -rf ~/.config/claude-voice` to delete your keys and history.
 
 Manual install:
 

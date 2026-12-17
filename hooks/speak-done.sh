@@ -6,7 +6,7 @@
 #   speak-done.sh --render <entry>   generate audio for a saved entry (used by the card)
 #
 # Config dir: ~/.config/claude-voice/
-#   key            ElevenLabs API key (chmod 600)
+#   keys           ElevenLabs API keys, one per line (chmod 600); failover in order
 #   voice_id       voice to use
 #   settings.json  {"enabled": true, "autoplay": true, "speed": 1.15}  (use `claude-voice`)
 #   no-popup       create this file to only play audio (no player card)
@@ -26,26 +26,17 @@ setting() { # setting <key> <default>
 }
 
 # ---- ElevenLabs: reads $text, writes $mp3, sets $err on failure ----------
-tts() {
+tts() { # tries every key in ~/.config/claude-voice/keys until one works
   err=""
-  [ -s "$CFG/key" ] || { err="No ElevenLabs key yet. Ask Claude to set up claude-voice"; return; }
-  local KEY VOICE_ID code body
-  KEY=$(tr -d '[:space:]' <"$CFG/key")
+  local VOICE_ID result
   VOICE_ID=$(tr -d '[:space:]' <"$CFG/voice_id" 2>/dev/null)
   VOICE_ID=${VOICE_ID:-$DEFAULT_VOICE}
-  body=$(jq -n --arg t "$text" '{text:$t, model_id:"eleven_flash_v2_5"}')
-  code=$(curl -sS -m 25 -o "$mp3" -w '%{http_code}' \
-    -H "xi-api-key: $KEY" -H "Content-Type: application/json" -H "Accept: audio/mpeg" \
-    -d "$body" "https://api.elevenlabs.io/v1/text-to-speech/$VOICE_ID?output_format=mp3_44100_128")
-  if [ "$code" != "200" ]; then
-    echo "elevenlabs error $code: $(head -c 300 "$mp3" 2>/dev/null)"
-    case "$code" in
-      000) err="Offline: couldn't reach ElevenLabs" ;;
-      401) err="ElevenLabs key rejected" ;;
-      402|429) err="ElevenLabs credits or rate limit hit" ;;
-      *) err="ElevenLabs error $code" ;;
-    esac
-    rm -f "${mp3:?}"
+  result=$(printf '%s' "$text" | python3 "$HOOKS/tts.py" speak --voice "$VOICE_ID" --out "$mp3")
+  echo "tts: $result"
+  if [ "$(jq -r '.ok' <<<"$result" 2>/dev/null)" != "true" ]; then
+    err=$(jq -r '.error // "ElevenLabs error"' <<<"$result" 2>/dev/null)
+    [ -n "$err" ] || err="ElevenLabs error"
+    [ -n "${mp3:-}" ] && rm -f "${mp3:?}"
   fi
 }
 

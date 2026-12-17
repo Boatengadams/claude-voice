@@ -8,6 +8,9 @@
   claude-voice faster | slower change speed by 0.1
   claude-voice voices          list voices (* = current)
   claude-voice voice Brian     switch voice (plays a sample)
+  claude-voice keys            list your ElevenLabs keys and their status
+  claude-voice add-key         add a key (asks for it; input is hidden)
+  claude-voice remove-key 2    remove key number 2
   claude-voice setup           download the voice list + preview samples (uses ElevenLabs credits once)
   claude-voice open            open the player card
 """
@@ -20,6 +23,8 @@ PLAYER = os.path.join(_here, "hooks", "voice-player.py")
 if not os.path.exists(PLAYER):
     PLAYER = os.path.expanduser("~/.claude/hooks/voice-player.py")
 DEFAULTS = {"enabled": True, "autoplay": True, "speed": 1.15}
+sys.path.insert(0, os.path.dirname(PLAYER))
+import tts  # key storage + failover (lives next to the player)
 
 def load():
     s = dict(DEFAULTS)
@@ -49,6 +54,9 @@ def status(s):
         pass
     print(f"Auto-read: {'ON' if s['autoplay'] else 'OFF (press play on the card)'}")
     print(f"Speed:     {s['speed']}x")
+    ks = tts.describe_keys()
+    working = sum(k["status"] in ("ok", "unknown", "resting") for k in ks)
+    print(f"API keys:  {len(ks)} ({working} usable)" if ks else "API keys:  none yet (run: claude-voice add-key)")
 
 def onoff(v):
     if v in ("on", "1", "true", "yes"): return True
@@ -94,16 +102,44 @@ elif a[0] in ("voices", "voice"):
         sp = os.path.join(CFG, "samples", m[0]["id"] + ".mp3")
         if os.path.exists(sp):
             subprocess.run(["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", "-af", f"atempo={s['speed']}", sp], check=False)
+elif a[0] == "keys":
+    ks = tts.describe_keys()
+    if not ks:
+        print("No keys yet. Add one with: claude-voice add-key")
+    labels = {"ok": "working", "unknown": "not used yet", "exhausted": "OUT OF CREDITS",
+              "invalid": "REJECTED", "resting": "was out of credits, will retry"}
+    for k in ks:
+        extra = ""
+        if k["status"] == "exhausted" and k["at"]:
+            import time
+            extra = " (retry after " + time.strftime("%H:%M", time.localtime(k["at"] + tts.COOLDOWN)) + ")"
+        elif k["status"] == "invalid" and k["message"]:
+            extra = f" ({k['message']})"
+        print(f"  {k['n']}. {k['mask']:<12} {labels.get(k['status'], k['status'])}{extra}")
+    if ks:
+        print("Keys are tried in this order; when one fails, the next one takes over.")
+elif a[0] == "add-key":
+    if len(a) > 1:
+        key = a[1]  # allowed, but it lands in shell history
+    elif sys.stdin.isatty():
+        import getpass
+        key = getpass.getpass("Paste your ElevenLabs API key (hidden), then Enter: ")
+    else:
+        key = sys.stdin.read()
+    ok, msg = tts.add_key(key)
+    print(msg)
+    subprocess.run([sys.executable, PLAYER, "--refresh"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+    sys.exit(0 if ok else 1)
+elif a[0] == "remove-key" and len(a) == 2:
+    try:
+        tts.remove_key(int(a[1]))
+        print(f"Removed key {a[1]}")
+    except ValueError as e:
+        sys.exit(str(e))
 elif a[0] == "setup":
-    import urllib.request
-    key_path = os.path.join(CFG, "key")
-    if not os.path.exists(key_path):
-        sys.exit("No API key. Save it first:  cat > ~/.config/claude-voice/key && chmod 600 ~/.config/claude-voice/key")
-    key = open(key_path).read().strip()
-    def api(url, body=None):
-        req = urllib.request.Request(url, data=body, headers={"xi-api-key": key, "Content-Type": "application/json"})
-        return urllib.request.urlopen(req, timeout=30).read()
-    data = json.loads(api("https://api.elevenlabs.io/v1/voices"))
+    if not tts.load_keys():
+        sys.exit("No API key yet. Add one first:  claude-voice add-key")
+    data = tts.get_json("/voices")
     voices = sorted(({"id": v["voice_id"], "name": v["name"].split(" - ")[0],
                       "desc": (v["name"].split(" - ") + [""])[1],
                       "gender": (v.get("labels") or {}).get("gender"),
@@ -118,15 +154,8 @@ elif a[0] == "setup":
         sp = os.path.join(CFG, "samples", v["id"] + ".mp3")
         if os.path.exists(sp):
             continue
-        body = json.dumps({"text": f"Hi, I'm {v['name']}. Your task is done. Come and check.",
-                           "model_id": "eleven_flash_v2_5"}).encode()
-        try:
-            audio = api(f"https://api.elevenlabs.io/v1/text-to-speech/{v['id']}?output_format=mp3_44100_128", body)
-            with open(sp, "wb") as f:
-                f.write(audio)
-            print(f"  sample: {v['name']}")
-        except Exception as e:
-            print(f"  skipped {v['name']}: {e}")
+        r = tts.speak(f"Hi, I'm {v['name']}. Your task is done. Come and check.", v["id"], sp)
+        print(f"  sample: {v['name']}" if r["ok"] else f"  skipped {v['name']}: {r['error']}")
 elif a[0] == "open":
     subprocess.Popen([sys.executable, PLAYER], start_new_session=True,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

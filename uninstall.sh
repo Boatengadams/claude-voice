@@ -17,7 +17,7 @@ if [ -f "$SETTINGS" ]; then
 fi
 
 rm -f "$HOME/.claude/hooks/speak-done.sh" "$HOME/.claude/hooks/voice-player.py" \
-      "$HOME/.claude/hooks/voice-player.html" "$HOME/.local/bin/claude-voice" \
+      "$HOME/.claude/hooks/voice-player.html" "$HOME/.claude/hooks/tts.py" "$HOME/.local/bin/claude-voice" \
       "$HOME/.local/share/applications/claude-voice.desktop"
 
 if [ "${1:-}" = "--purge" ]; then
