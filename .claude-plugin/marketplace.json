@@ -13,6 +13,6 @@
   ],
   "metadata": {
     "description": "Natural ElevenLabs voice readouts when Claude Code finishes a task.",
-    "version": "1.2.0"
+    "version": "1.2.1"
   }
 }

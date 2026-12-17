@@ -45,7 +45,7 @@ def log(msg):
         pass
 WIDTH = 460
 DEFAULTS = {"enabled": True, "autoplay": True, "speed": 1.15, "volume": 1.0,
-            "output": "bluetooth", "autoconnect": True, "bt_device": "", "lead_ms": 400}
+            "output": "bluetooth", "autoconnect": True, "bt_device": "", "lead_ms": 400, "pin_bt": None}
 
 
 VOICE_FILE = os.path.join(CFG, "voice_id")
@@ -298,7 +298,11 @@ class Player(Gtk.Application):
             if not audio_out.available():
                 return None
             s = load_settings()
+            pinned = s.get("pin_bt") is not None
             target, streams, st = audio_out.plan_voice(s)
+            if pinned and s.get("pin_bt") is None:
+                log("headphones connected: speakers choice ended, voice back to Bluetooth first")
+                GLib.idle_add(lambda: self.js("applySettings(%s)" % json.dumps(load_settings())) and False)
             self.watch_bt(s, st)
             key = (target, tuple(streams))
             if not force and key == self.last_route:
@@ -376,8 +380,10 @@ class Player(Gtk.Application):
                 s["bt_device"] = key[3:]
                 if name and str(s.get("output")).startswith("node:"):
                     s["output"] = "node:" + name
+                s["pin_bt"] = None
             elif key in ("bluetooth", "system") or key.startswith("node:"):
                 s["output"] = key
+                audio_out.speaker_pin(s, audio_out.state(with_bt=False))
                 mac = audio_out._mac(key)
                 if mac:
                     s["bt_device"] = mac

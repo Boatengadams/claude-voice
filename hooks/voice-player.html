@@ -565,7 +565,8 @@ window.renderOutputs = function (st) {
     const key = o.connected ? 'node:' + o.name : o.key;
     const sel = pref.startsWith('node:') && (pref === 'node:' + o.name || (o.mac && pref.includes(o.mac.replace(/:/g, '_'))));
     const here = o.name && o.name === st.voice_target || (!st.voice_target && o.active);
-    const sub = !o.connected ? 'Paired · not connected' : here ? 'Voice plays here' : (o.kind === 'bluetooth' ? 'Bluetooth · always use this' : 'Built-in · always use this');
+    const sub = !o.connected ? 'Paired · not connected'
+      : (here ? 'Voice plays here · ' : '') + (o.kind === 'bluetooth' ? 'always use these' : 'until headphones connect');
     rows.push(`<li data-key="${esc(key)}" class="${sel ? 'sel' : ''} ${o.connected ? '' : 'off'}">${svg(o.kind === 'bluetooth' ? ICO_BT : ICO_SPK)}
        <span class="lb">${esc(o.label)}<small>${sub}</small></span>
        ${o.connected ? (sel ? '<span class="tag">✓</span>' : '') : `<button class="cn" data-key="${esc(o.key)}" type="button">Connect</button>`}</li>`);

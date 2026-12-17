@@ -5,6 +5,9 @@ Voice routing (settings.json "output"), affects ONLY the voice, not other apps:
   bluetooth     Bluetooth headphones when connected, else the system output (default)
   system        whatever the computer's sound settings use
   node:<name>   always this output (when present), else the system output
+                Picking the speakers is temporary: "pin_bt" holds the Bluetooth outputs connected
+                at that moment, and when headphones connect (or one of those reconnects) the
+                voice goes back to "bluetooth" by itself.
 
 System output (whole computer, like GNOME's sound settings):
   auto          un-pin: Bluetooth when connected (higher priority), else speakers
@@ -144,10 +147,57 @@ def voice_target(settings, st):
     return None
 
 
+def bt_connected(st):
+    return {o["mac"] for o in st["outputs"] if o["kind"] == "bluetooth" and o["mac"] and o["connected"]}
+
+
+def speaker_pin(settings, st):
+    """Remember which headphones were connected when the speakers were picked (pin_bt)."""
+    pref = str(settings.get("output") or "")
+    name = pref[5:] if pref.startswith("node:") else None
+    if name and not _mac(name):
+        settings["pin_bt"] = sorted(bt_connected(st))
+    else:
+        settings["pin_bt"] = None
+
+
+def release_pin(settings, st):
+    """Speakers were picked until headphones come back: have they? -> True if settings changed.
+    Headphones that disconnect leave pin_bt, so reconnecting them also ends the pin."""
+    pin = settings.get("pin_bt")
+    pref = str(settings.get("output") or "")
+    if pin is None or not pref.startswith("node:") or _mac(pref):
+        return False
+    now = bt_connected(st)
+    if now - set(pin):
+        settings["output"] = "bluetooth"
+        settings["pin_bt"] = None
+    elif set(pin) - now:
+        settings["pin_bt"] = sorted(set(pin) & now)
+    else:
+        return False
+    _save(settings)
+    return True
+
+
+def _save(settings):
+    try:
+        with open(SETTINGS) as f:
+            cur = json.load(f)
+    except Exception:
+        cur = {}
+    cur.update({k: settings[k] for k in ("output", "pin_bt") if k in settings})
+    tmp = SETTINGS + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(cur, f, indent=2)
+    os.replace(tmp, SETTINGS)
+
+
 def plan_voice(settings):
     """-> (target sink name|None, [player stream ids], state) from one pw-dump."""
     d = _dump()
     st = state(d, with_bt=False)
+    release_pin(settings, st)
     streams = sorted(o["id"] for o in d
                      if _props(o).get("media.class") == "Stream/Output/Audio"
                      and _props(o).get("application.name") == APP_NAME)
@@ -239,7 +289,9 @@ if __name__ == "__main__":
             print("autoconnect:", r)
         sys.exit(0)
     if a[:1] == ["--target"]:  # sink the voice should use right now (empty = system output)
-        print(voice_target(load_settings(), state(with_bt=False)) or "")
+        s, st = load_settings(), state(with_bt=False)
+        release_pin(s, st)
+        print(voice_target(s, st) or "")
         sys.exit(0)
     if a[:1] == ["--system"] and len(a) == 2:
         print(set_system(a[1]))

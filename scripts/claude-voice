@@ -29,7 +29,7 @@ PLAYER = os.path.join(_here, "hooks", "voice-player.py")
 if not os.path.exists(PLAYER):
     PLAYER = os.path.expanduser("~/.claude/hooks/voice-player.py")
 DEFAULTS = {"enabled": True, "autoplay": True, "speed": 1.15, "volume": 1.0,
-            "output": "bluetooth", "autoconnect": True, "bt_device": "", "lead_ms": 400}
+            "output": "bluetooth", "autoconnect": True, "bt_device": "", "lead_ms": 400, "pin_bt": None}
 sys.path.insert(0, os.path.dirname(PLAYER))
 import tts  # key storage + failover (lives next to the player)
 import audio_out  # speaker / Bluetooth routing
@@ -227,6 +227,7 @@ elif a[0] == "output":
             s["output"] = "node:" + o["name"]
             if o.get("mac"):
                 s["bt_device"] = o["mac"]
+        audio_out.speaker_pin(s, audio_out.state(with_bt=False))
         save(s)
         r = audio_out.route_voice(s)
         print("Voice → " + (r.get("label") or "computer sound"))
