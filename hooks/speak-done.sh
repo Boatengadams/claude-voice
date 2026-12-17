@@ -14,7 +14,7 @@
 CFG="$HOME/.config/claude-voice"
 HIST="$CFG/history"
 LOG="$CFG/log"
-HOOKS="$HOME/.claude/hooks"
+HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEFAULT_VOICE="pFZP5JQG7iQjIQuC4Bku"  # Lily (free built-in voice)
 MAX_CHARS=400
 KEEP=20
@@ -28,7 +28,7 @@ setting() { # setting <key> <default>
 # ---- ElevenLabs: reads $text, writes $mp3, sets $err on failure ----------
 tts() {
   err=""
-  [ -s "$CFG/key" ] || { err="No ElevenLabs key yet"; return; }
+  [ -s "$CFG/key" ] || { err="No ElevenLabs key yet. Ask Claude to set up claude-voice"; return; }
   local KEY VOICE_ID code body
   KEY=$(tr -d '[:space:]' <"$CFG/key")
   VOICE_ID=$(tr -d '[:space:]' <"$CFG/voice_id" 2>/dev/null)

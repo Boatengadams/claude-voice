@@ -32,7 +32,7 @@ mkdir -p "$HOOKS" "$BIN" "$APPS" "$CFG/history" "$CFG/samples"
 install -m 755 "$SRC/hooks/speak-done.sh" "$HOOKS/speak-done.sh"
 install -m 755 "$SRC/hooks/voice-player.py" "$HOOKS/voice-player.py"
 install -m 644 "$SRC/hooks/voice-player.html" "$HOOKS/voice-player.html"
-install -m 755 "$SRC/bin/claude-voice" "$BIN/claude-voice"
+install -m 755 "$SRC/scripts/claude-voice" "$BIN/claude-voice"
 cat >"$APPS/claude-voice.desktop" <<EOF
 [Desktop Entry]
 Type=Application

@@ -15,7 +15,10 @@ import json, os, subprocess, sys
 
 CFG = os.path.expanduser("~/.config/claude-voice")
 SETTINGS = os.path.join(CFG, "settings.json")
-PLAYER = os.path.expanduser("~/.claude/hooks/voice-player.py")
+_here = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+PLAYER = os.path.join(_here, "hooks", "voice-player.py")
+if not os.path.exists(PLAYER):
+    PLAYER = os.path.expanduser("~/.claude/hooks/voice-player.py")
 DEFAULTS = {"enabled": True, "autoplay": True, "speed": 1.15}
 
 def load():

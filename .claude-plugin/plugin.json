@@ -1,0 +1,11 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "task-voice",
+  "version": "1.0.0",
+  "description": "Hear Claude Code when it finishes a task: natural ElevenLabs voice readouts with a floating play/pause player card, speed control, auto-read toggle and voice picker.",
+  "author": { "name": "Boatengadams", "url": "https://github.com/Boatengadams" },
+  "homepage": "https://github.com/Boatengadams/claude-voice",
+  "repository": "https://github.com/Boatengadams/claude-voice",
+  "license": "MIT",
+  "keywords": ["voice", "tts", "elevenlabs", "notifications", "accessibility", "hooks"]
+}

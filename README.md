@@ -1,4 +1,4 @@
-# claude-voice
+# claude-voice (task-voice plugin)
 
 **Hear Claude Code when it finishes a task.** No more skimming long replies: when Claude stops, a natural [ElevenLabs](https://elevenlabs.io) voice reads you a short summary, and a small floating player card pops up.
 
@@ -24,7 +24,38 @@ If ElevenLabs is unreachable or out of credits, you hear a soft chime and see th
 sudo apt install jq curl mpg123 python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
 ```
 
-## Install
+## Install as a Claude Code plugin (recommended)
+
+At the prompt of a Claude Code terminal session:
+
+```
+/plugin install task-voice --marketplace Boatengadams/claude-voice
+```
+
+Answer `y` to add the marketplace, then press Enter to install for your user. From a shell instead:
+
+```bash
+claude plugin install task-voice --marketplace Boatengadams/claude-voice
+```
+
+In the Claude desktop app, where `/plugin` doesn't run: click **+** next to the prompt box → **Plugins** → **Add marketplace** with `Boatengadams/claude-voice`, then **Add plugin**.
+
+**Then add your ElevenLabs key** (once):
+
+1. Go to elevenlabs.io → **Developers** → **API Keys** → **Create**. Enable **Text to Speech** and **Voices (read)**.
+2. Save it without pasting it into the chat:
+   ```
+   ! cat > ~/.config/claude-voice/key && chmod 600 ~/.config/claude-voice/key
+   ```
+   Paste the key, press Enter, then Ctrl+D.
+3. Optional: download the voice list and preview samples for the voice picker (uses about 1,000 credits, once):
+   ```
+   /task-voice:voice setup
+   ```
+
+Start a new session, finish a task, and listen. You can also just ask Claude, for example "set up task-voice" or "switch to a male voice". The plugin includes a skill for that.
+
+## Or install manually (no plugin)
 
 ```bash
 git clone https://github.com/Boatengadams/claude-voice.git
@@ -32,14 +63,9 @@ cd claude-voice
 ./install.sh
 ```
 
-The installer:
-- copies the files into `~/.claude/hooks` and `~/.local/bin`
-- adds a `Stop` hook to `~/.claude/settings.json` (it saves a backup first)
-- asks for your ElevenLabs API key, which is stored in `~/.config/claude-voice/key` with `chmod 600`
+The installer copies the files into `~/.claude/hooks` and `~/.local/bin`, adds a `Stop` hook to `~/.claude/settings.json` (it saves a backup first), and asks for your key.
 
-**Getting a key:** go to elevenlabs.io → **Developers** → **API Keys** → **Create**. Enable **Text to Speech** and **Voices (read)**.
-
-Then start a new Claude Code session, or open `/hooks` once to reload the settings.
+> Use **one** method, not both. With both, every readout plays twice.
 
 ## Usage
 
@@ -56,6 +82,8 @@ On the card:
 | Auto-read switch | Read automatically, or wait for play |
 | ⏻ | Turn the voice off completely |
 | `Esc` | Close |
+
+Inside Claude Code, run `/task-voice:voice <args>`, for example `/task-voice:voice speed 1.3` or `/task-voice:voice voice Brian`.
 
 From the terminal:
 
@@ -81,7 +109,7 @@ You can also open the card any time from your app menu: search for **Claude Voic
 ## How it works
 
 ```
-Claude stops ──► Stop hook (speak-done.sh, runs detached so Claude is never blocked)
+Claude stops ──► Stop hook (hooks/speak-done.sh, runs detached so Claude is never blocked)
                    ├─ takes the last reply, strips code/tables/links, keeps ~400 chars
                    ├─ ElevenLabs text-to-speech (eleven_flash_v2_5) ──► history/<id>.mp3
                    └─ voice-player.py (GTK + WebKit, single instance over D-Bus)
@@ -93,6 +121,10 @@ Everything is stored in `~/.config/claude-voice/`: `key`, `voice_id`, `settings.
 **Troubleshooting:** run `cat ~/.config/claude-voice/log` to see what was read and any ElevenLabs errors.
 
 ## Uninstall
+
+Plugin: `/plugin uninstall task-voice`, then optionally `rm -rf ~/.config/claude-voice` to delete your key and history.
+
+Manual install:
 
 ```bash
 ./uninstall.sh           # keeps your key, settings and history
